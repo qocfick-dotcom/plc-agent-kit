@@ -1,0 +1,17 @@
+---
+description: Trigger rule for using local Siemens TIA Portal PublicAPI XSD files
+globs: PublicAPI/**/*.xsd,PublicAPI/**/*.xml,**/*.xml,**/*.db,**/*.udt,**/*.lad,**/*.fbd
+alwaysApply: false
+---
+
+# PublicAPI XSD Reference Trigger
+
+When XML structure, schema validity, or TIA Portal import/export compatibility matters, use local `PublicAPI` XSD files and the full XML/XSD guidance in `tia-plc-offline-editor`.
+
+Required short rules:
+
+- Prefer local XSD definitions over assumptions.
+- Match the artifact's TIA version when known; otherwise inspect metadata and state uncertainty.
+- Respect required attributes, `xs:sequence` order, `xs:choice`, enumerations, and optional metadata rules.
+- Do not invent unsupported XML elements or attributes.
+- Preserve `UId`, `Informative`, `SystemDefined`, multilingual text, comments/tokens, layout/view, offset, HMI, retain, accessibility, and parameter metadata unless directly targeted.

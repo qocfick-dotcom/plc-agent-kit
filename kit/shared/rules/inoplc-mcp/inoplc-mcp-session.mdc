@@ -1,0 +1,59 @@
+---
+description: inoplc-mcp 会话与单实例闸门（launch、IPC、watcher 重启）
+alwaysApply: true
+---
+
+# inoplc-mcp 会话闸门
+
+Skill：`D:/PLC_WorkSpace/kit/shared/skills/inoplc-mcp/SKILL.md`。路径细节：`reference.md`。
+
+## 单实例（硬）
+
+| 禁止 | 原因 |
+|------|------|
+| 同一 `.project` GUI + headless 双开 | `.project.~u` 锁、「工程正在被使用」 |
+| 第二个 InoProShop 实例 + watcher | 双 PID、IPC 混乱 |
+| MCP persistent + 本地 `--runscript` 并行 attach 同一 GUI | ScriptEngine 冲突 |
+
+**必须**：仅一个 InoProShop + 一个 watcher 持有目标工程。
+
+## 启动顺序
+
+1. `inoplc_launch_persistent` → `%TEMP%/inoplc-mcp/ready.signal` + `pid.txt`
+2. `inoplc_open_project` 或 IDE 手动开同一 `.project`
+3. 业务工具
+4. 有写操作 → `inoplc_save_project`
+5. `inoplc_shutdown_persistent`（可选）
+
+`execution.mode`：`auto`（推荐）| `persistent` | `headless`。
+
+## 改代码后 relaunch
+
+| 改动 | 动作 |
+|------|------|
+| `src/scripts/**`（IronPython） | `shutdown_persistent` → `launch_persistent`（模块缓存在 watcher 进程） |
+| `src/bridge/**`、`src/mcp/**` | 重启 Cursor MCP |
+
+## IPC 路径（硬）
+
+- 根：`config.yaml` → `ipc.base_dir`（默认 `%TEMP%/inoplc-mcp`）
+- 配置：`ipc_config.json`（`script_root`、`ipc_base`）
+- 日志：`watcher.log`（排错首选）
+- 队列：`commands/`、`results/` — 瞬态，禁止当配置编辑
+
+## 排错
+
+1. `watcher.log` 尾部
+2. `inoplc_status` → `watcher_responsive` / `watcher_stale` / `heartbeat_age_s` / `watcher_busy`
+3. 若 `watcher_stale: true` → **`shutdown_persistent` → `launch_persistent`**（禁止任务管理器杀 Python）
+4. `%TEMP%/inoplc-mcp/last_export_result.json`（Agent 调试约定）
+
+## 心跳与 stale
+
+- watcher 每 ~150ms 写 `%TEMP%/inoplc-mcp/heartbeat.txt`
+- `heartbeat_age_s` > `heartbeat_max_age_seconds` 且无 `processing/` → **stale IPC**
+- 强杀 IronPython 后 InoProShop UI 可能仍在，但 watcher 已死 → status 以前会空等 120s，现已 **5s 内 fail-fast**
+
+## 汇报
+
+经 MCP / Python3 IPC / headless；是否 `save_project`；watcher 是否 relaunch。

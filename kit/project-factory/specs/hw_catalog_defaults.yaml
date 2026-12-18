@@ -1,0 +1,3 @@
+# Populate in a private project from an approved hardware catalog.
+version: "1.0"
+devices: {}

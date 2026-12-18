@@ -1,0 +1,35 @@
+---
+description: Risk- and maturity-based execution policy for SuperPLC automatic workflows
+globs: project/**,01_inputs/**,02_design/**,05_build/**,06_verify/**,.workspace/**
+alwaysApply: false
+---
+
+# 自动工作流执行策略
+
+执行策略真理源：`kit/project-factory/specs/automation_execution_policy.yaml`。项目通过
+`project/project.yaml` 的 `automation.execution_profile` 选择 `experimental`、
+`validated` 或 `trusted`；未配置时使用 `experimental`。
+
+## 决策顺序
+
+1. 先识别当前项目、PLC、操作对象和授权范围。
+2. 将操作分类为幂等更新、结构变更、破坏性变更或部署/运行值写入。
+3. 读取项目执行等级，决定 dry-run 是否必需。
+4. 执行后读回；程序变更自动编译并保存。处于已授权范围内的验证编译不重复请求确认。
+
+MCP 工具可以继续保持 `dry_run=true` 的安全默认值。`validated` 或 `trusted` 工作流
+只有在目标精确、范围有界、前置校验通过并已获得当前任务范围授权时，才显式直接应用。
+
+## 永久硬闸门
+
+- 工程变更前要求项目和 PLC 精确匹配，并立即读取 `superplc_online_status`，状态必须为 `Offline`。
+- 同一 TIA PID 的 MCP 写操作和项目侧 Openness 脚本必须串行。
+- 写入后必须读回；程序、标签或硬件变更后必须编译并确认保存结果。
+- 删除、工程替换、工作区移除始终先预检，并使用操作专用确认令牌。
+- PLC 下载、站上传、S7/OPC UA 写入始终使用 preview、显式确认和写后校验；成熟度不得放宽此项。
+- 未知状态、目标歧义、越出 manifest 范围或前置校验失败时停止，不得用提高执行等级绕过。
+
+## 提升成熟度
+
+执行等级不是按项目进度自动提升。只有相关工具具备回归测试、目标边界校验、幂等性或
+可恢复性、读回验证及稳定日志后，才可由工程负责人修改项目 profile。

@@ -1,0 +1,70 @@
+---
+description: VCI 与 Openness 双轨闸门 — 禁止「博图有块、工作区未连接」；新建块须 Connect 后再 push
+alwaysApply: true
+---
+
+# VCI 双轨闸门（VCI ↔ Openness ↔ 磁盘）
+
+**冲突优先级**：与 `tia-vci-workspace-bootstrap.mdc`、`tia-vci-push-gate.mdc` 并列；涉及「块从哪进博图」时 **本 rule 优先**。
+
+## 1. 三种写入路径（须分清）
+
+| 路径 | 写入目标 | CompareState / 映射 | 典型用途 |
+|------|----------|---------------------|----------|
+| **A. VCI pull/push** | `.workspace/PLC` ↔ 博图已映射对象 | ✅ 有 | 标准离线编辑、Seq/Init、SCL/DB；按 **RelativeWorkspacePath** 增量 push |
+| **B. Openness 直写** | 博图 PlcSoftware（import XML、写块、**改 PlcTag 属性**） | ❌ 默认无 | 紧急单块；**标签地址/新建**（整表 VCI Import 易 `Name` 只读失败） |
+| **C. 脚本写磁盘** | 仅 `.workspace/PLC` 文件 | ❌ 无 | 生成器 one-off；**不等于**已进博图 |
+
+**标签表（PlcTagTable）**：改址/增点优先路径 **B**（Openness 改 `LogicalAddress` / `Create`）→ 同会话 **pull** 该 `IO.xml` 对齐磁盘；勿默认整表 VCI Synchronize。
+
+**结论**：博图里「看得见块」≠ VCI 已同步；工作区「未连接的文件」= **磁盘有文件但 `.ap20` 无映射**。
+
+## 2. 硬规则
+
+1. **Program 阶段默认只用路径 A**（VCI 映射 + pull/push）。Construct 若用路径 B，**同一会话内**必须在博图 VCI UI **Connect** 对应块，或改由路径 A push。
+2. **禁止** Openness import 一批 DB/FC 后，长期遗留工作区同名 `.xml`/`.scl` 为「未连接」而不处理。
+3. **禁止** 在 `.workspace/PLC` 新建 `.scl`/`.xml` 后，指望 push 自动在博图建块 — **须先映射或 Connect**。
+4. **禁止** 用「磁盘删孤儿文件」代替 Connect，若博图块与磁盘内容已分叉 — 先定真理源（通常以 VCI 映射后 pull 对齐）。
+
+## 3. 新建块 / 未连接文件 — 标准处置
+
+### 3.1 博图尚无块（如新建 `FC_CylinderIO_In`）
+
+1. 在目标文件夹 **新建空 FC/DB**（名称与磁盘文件一致），或  
+2. VCI：**右侧**选工作区文件 + **左侧**选目标文件夹 → **连接/映射**（未选左侧会报「未选择任何项目路径」）。  
+3. push 源文件 → `compile`。
+
+### 3.2 博图已有块、工作区未连接
+
+1. VCI：**左侧**点博图已有块，**右侧**点同名工作区文件 → **连接**。  
+2. 再 pull 或 push 对齐；验收该块 **非**「未连接」、有同步状态。  
+3. 若不再维护磁盘副本：Connect 后 pull 覆盖，或删除多余未连接副本（**须确认无未映射编辑**）。
+
+### 3.3 验收（push 前抽查）
+
+- VCI「显示未连接文件」中 **无** 本次变更相关程序块（`manifest.json` / 状态报告可辅助）。  
+- `vci_status`：变更块出现在 `mapping` 列表，非全员 `WorkspaceFileMissing`。
+
+## 4. Openness 允许场景与事后义务
+
+| 允许（Construct / 紧急） | 事后必须 |
+|--------------------------|----------|
+| `hw_*` 组态、模块地址 | 与 `03_IO表` 一致；IO 走 VCI push |
+| 单块 XML import（如扫码 DB） | **当次** VCI Connect + 记录于 `02_design/process/construct_hw_vci_experience.md` |
+| `vci_push_workspace_*.py`（逐 mapping Synchronize） | 仍属路径 A；失败则查映射是否存在 |
+| Openness import + **`superplc_vci_connect_blocks`** | 路径 B 进博图后 **同会话** 自动 Create mapping + pull/push |
+
+**禁止** 把 `05_build/tools/_openness_import_*.py` 当作 Program 阶段常规同步手段。
+
+## 5. Agent 汇报
+
+说明同步结果时须写明：
+
+- 本次块经 **VCI** 还是 **Openness** 进博图；  
+- 若 Openness：是否已 **Connect**；  
+- 工作区是否仍有 **未连接** 同名文件。
+
+## 6. 相关
+
+- Bootstrap：`tia-vci-workspace-bootstrap.mdc`  
+- Push 编码：`tia-vci-push-gate.mdc`

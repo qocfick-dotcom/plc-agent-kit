@@ -1,0 +1,28 @@
+---
+description: Trigger rule for TIA Portal XML, DB, UDT, and tag artifacts
+globs: **/*.xml,**/*.db,**/*.udt,**/*.awl,**/*.scl,**/*.lad,**/*.fbd
+alwaysApply: false
+---
+
+# TIA XML / DB / UDT / Tag Trigger
+
+When editing TIA Portal exported XML, DBs, UDTs, tags, or PLC language artifacts, use the full artifact-preservation workflow in `tia-plc-offline-editor`.
+
+Required short rules:
+
+- Preserve member order, data types, start values, comments, retain settings, accessibility, HMI visibility, offsets, absolute addresses, and layout implications.
+- Treat optimized/non-optimized DB layout, HMI/SCADA bindings, and external device mappings as behaviorally significant.
+- Search references before renaming tags, DB members, UDT fields, FB/FC parameters, or block names.
+- Preserve XML namespaces, IDs/UIds, attributes, element order, composition names, version metadata, and engineering metadata.
+- Do not convert between PLC languages or regenerate artifacts unless explicitly requested and schema-safe.
+
+## XML text encoding
+
+- Keep `<?xml version="1.0" encoding="utf-8"?>` and **UTF-8** body bytes for DB/UDT/tag XML (VCI push path).
+- Preserve `MultiLanguageText Lang="zh-CN"` and Chinese comments as UTF-8; do not re-encode XML as GBK.
+- SCL encoding rules differ — see `tia-scl-editing.mdc` and skill **Text Encoding (Chinese + VCI)**.
+
+## GlobalDB 块号（新增 / 批量工位）
+
+- 每个 `SW.Blocks.GlobalDB` 的 `<Number>` 在全 PLC 内 **唯一**（FC/FB/OB 另占命名空间，但 GlobalDB 之间不可重复）。
+- 新增块前核对现有编号，禁止仅按公式分配。按 `tia-hw-identifiers-and-db-numbers.mdc` 检查冲突。

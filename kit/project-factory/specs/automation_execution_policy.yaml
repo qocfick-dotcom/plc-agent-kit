@@ -1,0 +1,49 @@
+# SuperPLC automatic-workflow execution policy.
+# Tools keep safe defaults; the workflow selects a profile after evaluating maturity and risk.
+version: "1.0"
+default_profile: experimental
+
+operation_classes:
+  idempotent_update:
+    examples: [tag_update, block_source_update, bounded_vci_push]
+  structural_change:
+    examples: [create_object, hardware_change, address_change, vci_mapping_change]
+  destructive_change:
+    examples: [delete_object, replace_project, remove_workspace]
+  deployment_or_runtime_write:
+    examples: [download_to_plc, upload_to_project, s7_write, opcua_write]
+
+profiles:
+  experimental:
+    dry_run:
+      idempotent_update: required
+      structural_change: required
+      destructive_change: required
+  validated:
+    dry_run:
+      idempotent_update: optional
+      structural_change: required
+      destructive_change: required
+  trusted:
+    dry_run:
+      idempotent_update: optional
+      structural_change: optional_when_bounded_and_reversible
+      destructive_change: required
+
+confirmation:
+  idempotent_update: scoped_authorization
+  structural_change: scoped_authorization_or_project_gate
+  destructive_change: explicit_operation_confirmation
+  deployment_or_runtime_write: explicit_operation_confirmation
+
+hard_gates:
+  exact_project_and_plc_match: true
+  require_plc_offline_for_engineering_mutation: true
+  serialize_writes_on_same_tia_pid: true
+  require_manifest_scope_for_direct_apply: true
+  require_readback_after_write: true
+  require_compile_after_program_change: true
+  require_save_confirmation: true
+  deployment_or_runtime_write_always_previewed: true
+  # SCL: verify_vci_ready / scl_encoding must fail Chinese→'?' wipe before any vci_push
+  require_scl_encoding_gate_before_vci_push: true

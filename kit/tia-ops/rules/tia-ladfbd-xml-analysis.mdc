@@ -1,0 +1,19 @@
+---
+description: Trigger rule for Siemens TIA Portal LAD/FBD XML graph analysis
+globs: **/*.xml,**/*.lad,**/*.fbd
+alwaysApply: false
+---
+
+# LAD/FBD XML Analysis Trigger
+
+When analyzing or modifying TIA Portal LAD/FBD exported XML, use the full LAD/FBD workflow in `tia-plc-offline-editor`.
+
+Required short rules:
+
+- Reconstruct behavior from `Parts` plus `Wires`; never infer execution from XML textual order alone.
+- Build `UId -> Access`, `UId -> Part`, and `UId -> Call` maps before judging logic.
+- Decode connections through `IdentCon` and `NameCon`; treat `OpenCon` as unconnected.
+- For sequence writes, prove the comparator/current step, `Move.en`, `Move.in`, and `Move.out1` wiring before reporting a transition.
+- Preserve `UId` values, pin names, parts/wires relationships, network boundaries, titles, comments, namespaces, and schema ordering.
+- Do not convert LAD/FBD XML to SCL or regenerate networks unless explicitly requested and schema-safe.
+- If structure is changed, consult local `PublicAPI` XSD files first.

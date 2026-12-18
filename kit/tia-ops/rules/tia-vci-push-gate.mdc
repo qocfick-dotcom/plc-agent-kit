@@ -1,0 +1,85 @@
+---
+description: VCI push 前强制闸门 — Agent 必须跑校验，不通过则禁止 push/不得用脚本覆盖 SCL
+alwaysApply: true
+---
+
+# VCI Push 强制闸门（Agent 不可跳过）
+
+本 rule 把分散在 `plc-project-context`、`tia-scl-editing`、`tia-hw-identifiers-and-db-numbers` 与 skill 中的编码/脚本约束**收敛为可执行清单**。与细则冲突时，**本闸门优先**。
+
+## 1. 编辑方式（默认）
+
+| 允许 | 禁止（除非用户明确要求脚本） |
+|------|------------------------------|
+| `StrReplace` / 手改 `PLC/` 内 `.scl`、`.xml` | 新建或运行 `05_build/**/fix_*.py`、`patch_*.py`、`gen_*.py` **循环写** `PLC/` |
+| 复制参考工位文件夹后改块名/索引 | 在 Python 字符串里**整文件重写** SCL 再 `write_bytes` |
+| 只读审计脚本（如 `verify_vci_ready.py`） | `decode(..., errors='replace')` 后写回 SCL（会引入 U+FFFD） |
+
+**编码转换**：内容改完后，对**本次变更的每个 `.scl`** 单独转 GB18030；**禁止**用批量脚本顺带改逻辑。
+
+## 2. `vci_push` 前 — Agent 必须执行
+
+推送前必须校验。按 `kit/project-factory/specs/automation_execution_policy.yaml` 与本机、工具的更严格要求执行。预演、授权、编码校验互不替代。
+
+**路径**：优先 `<platform>/tools/verify_vci_ready.py` + `--project-root <项目根>`（`project/project.yaml` → `platform.root`）。项目内若有 `05_build/tools/verify_vci_ready.py` 包装脚本亦可。
+
+```bash
+# 小改（默认）：项目根执行
+py <platform>/tools/verify_vci_ready.py --project-root . --paths "\PLC\程序块\...\块.scl"
+
+# 全量：多工位批量、标签/GlobalDB、交付前
+py <platform>/tools/verify_vci_ready.py --project-root .
+```
+
+- **退出码 0 且实际扫描目标正确** → 可进入推送预演（增量使用相同 `--paths`）。空目录、漏扫或扫描了其他 PLC 均不算通过。
+- **非 0** → **禁止** push；先按报告修复，**不得**用新脚本批量覆盖「修复」
+
+向用户汇报时须说明：**incremental / full verify**、是否已跑、路径数量。
+
+普通局部修改带 `--paths`，全量校验仅在上述场景使用。
+
+## 3. 校验项（与脚本一致）
+
+### `.scl`（任一失败 = 不可 push）
+
+1. 整文件 `read_bytes().decode("gb18030")` 成功（无混编 UTF-8）
+2. 首 3 字节 **不是** `EF BB BF`（无 UTF-8 BOM）
+3. 解码后无 U+FFFD；字节流无 `EF BF BD`；解码后无 **锟斤拷**（`\u952f` 等）
+4. **中文被替换成 `?`**：注释中大量 `?` 且几乎无汉字 → **失败**（`errors='replace'` 毁文后仍能 GB18030 解码，旧闸门会假通过）
+5. 含 HW 标识符的块（如 `Inovance Servo`）：抽样行含 `驱动对象` / `标准报文` 等中文，非 `?`
+6. **SCL 语法**：`REGION` 名不以数字开头（禁止 `REGION 01_xxx`）
+
+### `.xml`（DB/UDT/标签）
+
+- 声明 `encoding="utf-8"`，UTF-8 可读
+
+### GlobalDB 号
+
+- 无重复 `<Number>`（见 `tia-hw-identifiers-and-db-numbers.mdc`）
+
+## 4. 典型失败 ↔ 处置
+
+| 报告 | 处置 |
+|------|------|
+| `gb18030 decode fail` | 该文件被 Cursor/脚本写成 UTF-8 → **手改内容**后整文件转 GB18030，勿 scrub |
+| `UTF-8 BOM` | 去 BOM 并确认内容为 GB18030 |
+| `U+FFFD` | 从 Git/博图/参考块**恢复中文**，勿 replace 删注释；**禁止**对含 FFFD 的文件直接 `encode('gb18030')` |
+| `锟斤拷` / kunjin | 已损坏的双重编码 → **整文件重写**中文后再 GB18030 |
+| `Chinese likely replaced by '?'` / comment `'?'` count | 中文已毁成 `?` → 从 Git/会话/博图**恢复源**再转 GB18030；**禁止**对坏文件 encode/push |
+| `GenerateBlocksFromSource`（博图） | 先查 SCL 编码；再查 `REGION 01_` 等非法区域名 |
+| `vci_pull` 后立即编辑 | pull 后先编码检查；UTF-8 BOM 可编辑，push 前必须转 GB18030 |
+| `mapping_found: false` / 「真实 VCI 工作区不可用」但 workspace 存在 | Mapping **名 = RelativeWorkspacePath**（如 `\PLC\程序块\...\块.scl`），不是 `vci.yaml` 里的伞形 Mapping 名；按路径 push / `push_workspace_all(relative_paths=…)` / 底层按 path 找 mapping 再 Synchronize |
+| TagTable Synchronize：`Name` 只读 / Import 失败 | **禁止**硬磕整表 `IO.xml` VCI Import；改 **Openness 改单点**（`LogicalAddress` / `Tags.Create` / Comment）→ **当次 `vci_pull` 该表** 回孪生 |
+| `Save`/`Compile`：`not permitted in online mode` | 停止工程写入。按授权切换并核实 `Offline`，先查已完成项再续做。条件不满足时报待办 |
+| `cannot be deleted in device` | 先查并行争用、原事务终态与回读，再查编码、语法及调用。禁止重复写已成功项。 |
+| 路径乱码、全部被过滤 | 核实实际 mapping，接口支持时按唯一对象名定位。预演须精确命中目标，勿扩大推送范围。 |
+| 找不到改动块或出现 `PLC/Objects` | 核对项目、离线原文与映射。保护本地差异，按 `tia-vci-twin-path-gate.mdc` 处理连接。 |
+| 超时、pending 或 `OPERATION.BUSY` | 禁止重发写入。查原事件、博途弹窗和结果，核实前不重启或强制重连。 |
+
+## 5. 禁止用 Cursor 显示当验收
+
+GB18030 在 UTF-8 视图可能乱显；UTF-8 在 Cursor 可能正常但 push 失败。**以 verify 脚本 + 博图抽样为准**。
+
+## 6. 推送后
+
+抽查博途内受影响块的中文注释、硬件字符串和实际映射。按原要求离线编译、保存、核实结果，日常小改不额外抽查无关工位。

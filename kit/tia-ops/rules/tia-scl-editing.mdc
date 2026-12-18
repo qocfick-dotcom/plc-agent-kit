@@ -1,0 +1,73 @@
+---
+description: Trigger rule for Siemens TIA Portal SCL editing — 所有 PLC 项目 GB18030 硬规则
+globs: **/*.scl,**/*.SCL
+alwaysApply: true
+---
+
+# SCL Editing（所有 PLC 项目通用）
+
+改完 SCL 按 `tia-vci-push-gate.mdc` 校验，核对扫描根与改动文件。日常小改仅校验目标路径。
+
+## SCL 硬规则（不可妥协）
+
+1. **凡改 `.scl`，保存后磁盘必须是整文件 GB18030**：无 UTF-8 BOM、无 `U+FFFD`、无 **锟斤拷**（UTF-8 被当 GBK 读或损坏转码的典型特征）。
+2. **禁止「Cursor 改完就 push」**：未跑 `verify_vci_ready.py` 且退出码 0 前，不得建议或执行 `vci_push`。
+3. **禁止对已含 ``（U+FFFD）或锟斤拷的文件直接 `encode('gb18030')`**：须先**手改重写**中文注释/字符串，再整文件转 GB18030。
+4. **`vci_pull` 之后**：被拉回的每个待编辑 `.scl` 先查编码（见下「pull 后检查」），再进 Cursor 编辑；pull 后多为 UTF-8 BOM，**push 前**须转回 GB18030。
+5. **`REGION` 名**：须以**字母或中文**开头；**禁止** `01_xxx`、`02_xxx` 等数字开头（TIA SCL 非法标识符 → `GenerateBlocksFromSource` 报语法错）。
+
+## 新建和重写 SCL
+
+- 块头用中文写清机构或步序、负责和禁止写入的输出、停住的含义。每个自动步及初始化步在步内注明动作、转步条件、目标步与停步原因（含停步码）。未配置步说明缺失条件和禁止发出的命令。
+- 每个 REGION 只包一个部件或连续阶段。步序区名含工位、首步和动作，如 `REGION STx StepNN 夹具升降`。计时、沿、清零、分度许可、输出另分区，不带步号。区名不代替步内注释。禁止在 CASE 里插入 REGION。分区前把本扫描步号存入 TEMP，各区用该快照执行自己的 CASE，防止同一扫描连跳。
+- 步序内少量固定元素逐条赋值，不用循环、变址或指针。移位先保存将被覆盖的项，再按不覆盖源值的顺序搬运。步序外大量数据处理可用循环。
+- 工位报警在对应报警块逐条写明设备、具体报警位和部件注释，禁止用循环下标、指针或算式批量分配设备报警位。公共诊断区单独核对写入者。`AlarmMain` 仅总复位和汇总，`ID` 打包为 `IDW` 可用循环。
+
+### 保存后自检（Agent 改完每个 `.scl` 必做）
+
+```python
+raw = Path(".../块.scl").read_bytes()
+assert raw[:3] != b"\xef\xbb\xbf"
+text = raw.decode("gb18030")
+assert "\ufffd" not in text and "锟" not in text
+```
+
+推送前仍须对正确工作区运行 `verify_vci_ready.py`，小改带 `--paths`，全量范围见推送规则。
+
+### pull 后检查（编辑前）
+
+| 检测 | 处置 |
+|------|------|
+| 首 3 字节 `EF BB BF` | 多为 UTF-8 BOM，可在 Cursor 编辑；**push 前转 GB18030** |
+| `utf-8` 解码含 `U+FFFD` | **勿编辑逻辑**；从 Git/博图/参考块恢复后再改 |
+| `gb18030` 解码含「锟」 | 已 double-corrupt；整文件重写中文后再存 GB18030 |
+
+## Syntax and behavior
+
+When editing Siemens TIA Portal SCL source, use the full workflow and **Text Encoding (Chinese + VCI)** section in `tia-plc-offline-editor`.
+
+- Preserve TIA-compatible SCL syntax, semicolons, assignments, declarations, and project-style block calls.
+- Do not rename blocks, DB references, tags, UDTs, FB/FC calls, parameters, or variables without explicit need and reference search.
+- Preserve comments, regions, Chinese text, step numbers, state-machine numbers, and naming conventions unless cleanup is requested.
+- Do not introduce generic Structured Text constructs that TIA Portal may not support.
+- Do not simplify safety, interlock, alarm, motion, reset, or recovery logic without explicit confirmation.
+- Match existing declaration style; use Chinese comments when adding PLC source comments.
+
+## Encoding (mandatory — Chinese Windows + VCI)
+
+| 时机 | `.scl` 磁盘编码 |
+|------|----------------|
+| `vci_pull` 后（编辑） | 多为 UTF-8 + BOM（`EF BB BF`），可在 Cursor 编辑 |
+| `vci_push` 前 | **GB18030/GBK，无 UTF-8 BOM**；行尾 CRLF |
+
+- **禁止**：`write_text(encoding="utf-8")` 无 BOM 批量写 `.scl`；认为「UTF-8 BOM 即可防乱码」。
+- **禁止**：用 Cursor 显示判断文件是否正确（GBK 在 UTF-8 视图会乱显；UTF-8 push 到博图会乱码）。
+- **字符串字面量**（如报文名 `"驱动对象_1~标准报文..."`）与注释受同一规则约束。
+- **硬件标识符字符串**（如 `Inovance Servo` 中 `"<DeviceName>~驱动对象_1~标准报文_111_PZD-12_12"`）：ASCII 前缀与中文后缀 **整文件同一 GBK**；不得与 UTF-8 注释混编。内容须与博图工艺对象 HW 标识符一致。
+- `vci_push` 前：`read_bytes().decode('gb18030')` 须 **整文件**成功（无混编）。
+- `vci_push` 后须在博图抽样打开块验证中文；详见 skill 中 **Text Encoding** 与 rule **`tia-hw-identifiers-and-db-numbers.mdc`**。
+
+## 多工位 / 批量修改
+
+- **禁止**用 Python/Shell 脚本批量生成或覆盖 `PLC/` 工位程序；在 `PLC/` 内复制参考块并直接编辑（见 skill **No Script-Generated PLC Programs**）。
+- 用户**明确要求**脚本时方可考虑，且须说明编码与 VCI 布局风险；仍优先手改 TIA 制品。

@@ -1,0 +1,20 @@
+---
+description: Mandatory trigger rule for PLC sequence and state-machine debugging
+globs: **/*.xml,**/*.scl,**/*.awl,**/*.stl
+alwaysApply: false
+---
+
+# PLC Sequence Debugging Trigger
+
+When analyzing initialization, automatic, manual, reset, homing, station, module, or other sequence/state-machine logic, use the full sequence workflow in `tia-plc-offline-editor`.
+
+Required short rules:
+
+- Identify the actual controlling sequence variable before analyzing actions.
+- Find all writes to that variable before drawing conclusions.
+- Reconstruct transitions from SCL assignments or LAD/FBD wiring, not from titles, comments, XML order, or naming assumptions.
+- Report transitions as `Step N + condition(s) -> SequenceVariable := TargetStep`.
+- Perform reachability checks before discussing cylinders, motors, sensors, timers, alarms, or comments.
+- Treat start-step bypass, early completion, unreachable expected steps, and wrong-variable writes as highest-priority findings.
+- Verify `Temp`/local branch variables are assigned before use when they affect critical branching.
+- Sort findings by execution impact: fatal flow defects, major logic defects, robustness/recovery risks, then readability issues.

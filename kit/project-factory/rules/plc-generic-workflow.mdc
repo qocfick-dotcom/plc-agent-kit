@@ -1,0 +1,104 @@
+---
+description: Generic Intake→Design→Construct→Program→Verify workflow for TIA+SuperPLC projects (no process-specific steps)
+globs: 01_inputs/**,02_design/**,06_verify/**,project/**,05_build/tools/construct*.py,05_build/tools/gen_intake*.py
+alwaysApply: false
+---
+
+# 通用 PLC 项目工作流
+
+适用于任意测试/客户项目。**工艺流程、工位列表、设备型号** 以 `01_inputs` 工作簿与 `02_design/` 为准；本 rule 只规定阶段与闸门。
+
+## 八步能力链（与 MCP 配合）
+
+| # | 阶段 | Agent 动作 | 产出 / 闸门 |
+|---|------|------------|-------------|
+| 1 | **资料就位** | 在 `01_inputs/` 维护主工作簿（见 `intake-sources-contract.mdc`） | sheet 齐全、schema 可读 |
+| 2 | **Intake 校验** | 读 xlsx / 参考文档；交叉校验 IO↔组态↔机电 | `02_design/open_questions.md` 列缺口 |
+| 3 | **Design** | 生成/更新 `02_design/manifests/`；模糊点问答 | `design_manifest.yaml` → `gates.design_approved: true` |
+| 4 | **设计确认** | 与工程师二次确认；**未批准不得 Construct** | 人工批准 |
+| 5 | **Construct** | MCP：打开/复制模板工程、组态设备、总线、IO 地址落实表 | `06_verify` construct_done；IO 与表一致 |
+| 6 | **VCI 工作区** | `vci_status` → **删**继承工作区（若有）→ 空 `.workspace` → **新建** `vci.yaml` 工作区 → **博图 UI 映射整个 PLC** → **`vci_pull`**（mapping>0 后） | 见 `tia-vci-workspace-bootstrap.mdc` |
+| 7 | **Program** | 按已批准设计选择小范围参考实现并验证，再按项目 manifest 扩展；`verify` + policy-controlled push + `compile` | 见 `plc-auto-seq-framework.mdc` |
+| 8 | **Verify** | `06_verify/checklist.yaml` V1–V6；VCI 无未连接程序块 | 全 blocking 项通过 |
+
+## 阶段闸门（硬）
+
+- Intake、Construct、Program、Verify 使用的 I/O 表必须先通过 `validate_io_table.py` 的英文意图命名校验。
+- **命名与注释硬规则**（PN `DeviceName`、IO `i/oOPxx_*`、DB 组变量轴注释）：`plc-naming-conventions.mdc` — Design/Construct/Program 必遵。
+
+```
+Intake 完成 ──► Design 批准 ──► Construct ──► Program+Verify
+                  ▲
+         open_questions 清零或显式接受风险
+```
+
+- **禁止** 在 `design_approved: false` 时批量改硬件或写自动逻辑。
+- **禁止** 未跑 `verify_vci_ready.py` 就 `vci_push`（非 dry-run）。
+- **禁止** 用组态臆造 IO 地址；**03_IO表** 为地址真理源，Construct 落实组态。
+- **禁止** Openness 导入程序块后不 VCI Connect（见 `tia-vci-twin-path-gate.mdc`）。
+- **禁止** 在 Seq 内用 `AlarmLV3` 做步序操作提示（见 `tia-plc-hmi-boundaries.mdc`）。
+- **禁止** 未映射的新 `.scl` 直接 push 并假定博图已建块。
+- **禁止** Construct 创建设备前不读 `kit/project-factory/specs/construct_hw_playbook.yaml`；MCP `OPERATION.BUSY` / hang_risk 条目须等后台结束或杀进程，**禁止**立即重试。
+- **禁止** 图纸基线未冻结（`drawing_baseline_frozen`）或 IO↔最新图冲突未关闭时，用旧表硬建阀岛/伺服地址；图纸对错属 Intake 关卡，**不**算工具能力缺陷。
+- Construct 每次创建设备后更新 `05_build/reports/construct_hw_create_log.yaml`。
+- 执行 preview/direct apply 的选择统一读取 `automation-execution-policy.mdc`；不得在项目脚本中另造一套策略。
+
+## Program 铺量顺序
+
+1. 读 `05_工位逻辑` / `07_初始化逻辑` / `08_线体运行逻辑`。
+2. 选择一个由项目设计指定的参考范围，修改至 `compile` 通过后再扩展。
+3. 通过参数化生成或复用参考实现扩展；站号、索引和地址必须来自项目 manifest，不得由通用规则推导。
+4. 新建 FC/DB：博图建壳或 VCI Connect → 再改 `Main` 引用。
+5. Openness 导入块后：`superplc_vci_connect_blocks`→ 再 push/compile。
+5. 阀类：优先 `CylinderData_DB` + 气缸库；`Main` 顺序 `FC_CylinderIO_In` → `Cylinder` → `FC_CylinderIO_Out` → `Q_Phy`。
+
+## MCP 标准顺序
+
+### 通用预检入口
+
+每次进入 Construct/Program/Verify 前，先在项目根运行：
+
+```bash
+py kit/project-factory/tools/workflow_preflight.py --project-root . --json 05_build/workflow_preflight.json
+```
+
+该入口只读检查项目根、阶段状态、VCI 绝对路径和工作区变更；它输出的
+`changed_workspace_paths` 是增量 VCI gate/push 的唯一候选来源。没有变更路径时不得猜测文件范围，
+应改用显式全量 dry-run。
+
+### Construct · VCI 引导（首次，阶段 6）
+
+详见 **`tia-vci-workspace-bootstrap.mdc`**。摘要：
+
+1. `superplc_status` → `scan` / `connect` 或 `open_project`
+2. `superplc_vci_status` — 若有继承工作区（名称 ≠ `vci.yaml` 或 RootPath 非本项目 `.workspace`）→ **博图 UI 删除**（禁止仅 `update_workspace` 改路径）
+3. 保证 `<项目根>/.workspace/` **无**从模板拷贝的 `PLC/`；`local_path` 传 **`.workspace` 绝对路径**；MCP 始终带 `workspace_name`
+4. `superplc_ensure_vci_workspace`（`create_if_missing=true`，名称 = `vci.yaml`）→ **博图 UI 映射整个 PLC 软件**（程序块+数据类型+变量）
+5. 确认 `mapping_count > 0` 后 `superplc_vci_pull` — 生成 `.workspace/PLC/程序块|数据类型|变量/`，路径与博图一致
+6. `superplc_vci_status` 验收：工程内 **仅** 本项目工作区；映射非全员 `WorkspaceFileMissing`
+
+### Program 迭代（阶段 7+）
+
+1. `superplc_status` → 未连接则 `scan` / `connect`
+2. `superplc_vci_status`（可选，确认 RootPath 仍指向 `.workspace`）
+3. 离线编辑 `.workspace/PLC/`（`tia-plc-offline-editor` skill）
+4. **IO/标签变更**：`py 05_build/tools/validate_io_table.py` → 退出码 0  
+5. **小改（默认）**：`verify_vci_ready.py --paths`（仅变更文件）→ `vci_push_workspace_*.py --paths`（同列表）；见 `tia-vci-auto-push.mdc`  
+6. **全量 push/verify**：仅多工位批量、标签/GlobalDB 变更、交付前  
+7. 用户已在博图 UI 同步 → 跳过 push，仍对改动 `.scl` 做增量 verify  
+8. `superplc_compile` → 按错误修改 → 重复 3–8
+
+Program 操作同时遵循 `automation-execution-policy.mdc`。验证编译属于已授权变更的闭环，
+无需逐次重复确认；下载 PLC 不包含在此授权中。
+
+## 项目专用工艺放哪里
+
+- **不要** 把具体工位流程、物流架构写进 `.cursor/rules` 或通用 skill。
+- 线体/工艺说明、工位步序解读、命名约定 → `02_design/process/`（按需新建 md/yaml）。
+- 可执行步序与 IO → 仍在 `01_inputs` 工作簿 `05_工位逻辑`、`03_IO表`。
+
+## Excel / Agent 工具
+
+- 主工作簿格式：`02_design/specs/intake_workbook_schema.yaml`
+- 读写：Cursor 工具 / user-excel MCP；**写入前用户须关闭 WPS/Excel 中的同名文件**
+- 设计阶段可另存 `02_design/manifests/` 下派生表（非替代 01_inputs 真理源，除非用户迁移）

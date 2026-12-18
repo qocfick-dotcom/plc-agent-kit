@@ -1,0 +1,14 @@
+---
+description: Kit 启用说明 — 读 project/project.yaml；Factory 规则按 glob 触发，非全会话加载
+alwaysApply: true
+---
+
+# Kit 启用
+
+跨客户端工作方式见 `<platform>/kit/shared/AGENTS.md`，平台根取项目配置的 `platform.root`。按 `project/project.yaml` 的 `enabled_kits`、`phase.mode` 与本次任务选用。打开工程实例做日常修改，在平台根维护 Kit。
+
+- **快速修改**。已有工程，目标、结果和影响范围清楚时用 `tia-ops`。定位目标和直接依赖，局部修改、验证、简报。复用有效结果，续做从首个未完成项开始。Factory 项目里的日常小改同样适用。
+- **深入设计**。新建、整体流程、共享结构调整或根因未明时，先理清接口、异常恢复与影响范围。涉及 Intake、Design、Construct、首次 VCI 映射时按 glob 使用 `project-factory` 与 `plc-project-factory`。局部问题只扩查受影响的部分。
+- 讨论只分析，查看先只读。检查随实际影响选择，保留项目规定的校验、预演、授权与回读。工程同步、下载和运行值写入分开授权。
+
+维护后用 `tools/sync_kits_to_project.py` 同步，再用 `tools/verify_kits_sync.py` 核对。按项目保留原有 Kit 组合和实例规则。

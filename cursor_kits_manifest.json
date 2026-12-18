@@ -1,0 +1,92 @@
+{
+  "platform": "D:/PLC_WorkSpace",
+  "master": "kit/",
+  "kits": {
+    "tia-ops": {
+      "path": "kit/tia-ops",
+      "description": "Daily TIA debug/modify — PLC, HW, HMI, VCI sync",
+      "default_enabled": true,
+      "rules": [
+        "kit-activation.mdc",
+        "plc-debug-simplify.mdc",
+        "plc-sequence-debugging.mdc",
+        "tia-hmi-classic-debug-gate.mdc",
+        "tia-hw-identifiers-and-db-numbers.mdc",
+        "tia-io-table-validation.mdc",
+        "tia-ladfbd-xml-analysis.mdc",
+        "tia-plc-hmi-boundaries.mdc",
+        "tia-publicapi-xsd-reference.mdc",
+        "tia-scl-editing.mdc",
+        "tia-vci-auto-push.mdc",
+        "tia-vci-push-gate.mdc",
+        "tia-vci-twin-path-gate.mdc",
+        "tia-xml-db-tags-types.mdc"
+      ],
+      "skills": [
+        "tia-plc-offline-editor/SKILL.md",
+        "tia-portal-ops/SKILL.md",
+        "superplc-hmi-mcp/SKILL.md"
+      ]
+    },
+    "project-factory": {
+      "path": "kit/project-factory",
+      "description": "Intake→Construct→VCI bootstrap from Excel + template",
+      "default_enabled": false,
+      "load_mode": "glob",
+      "rules": [
+        "automation-execution-policy.mdc",
+        "digital-twin-motion-validity.mdc",
+        "intake-sources-contract.mdc",
+        "plc-auto-seq-framework.mdc",
+        "plc-generic-workflow.mdc",
+        "plc-naming-conventions.mdc",
+        "tia-vci-workspace-bootstrap.mdc"
+      ],
+      "skills": [
+        "plc-project-factory/SKILL.md"
+      ],
+      "specs": [
+        "auto_seq_step_convention.yaml",
+        "automation_execution_policy.yaml",
+        "construct_hw_playbook.yaml",
+        "construct_spec.yaml",
+        "hw_catalog_defaults.yaml",
+        "intake_workbook_schema.yaml"
+      ]
+    },
+    "shared": {
+      "path": "kit/shared",
+      "skills": [
+        "inoplc-mcp",
+        "plc-commissioning",
+        "superplc-design",
+        "superplc-intake",
+        "superplc-program",
+        "superplc-vci-sync",
+        "superplc-workflow"
+      ],
+      "rules": [
+        "inoplc-mcp/inoplc-export-workspace.mdc",
+        "inoplc-mcp/inoplc-mcp-session.mdc",
+        "inoplc-mcp/inoplc-offline-workspace.mdc",
+        "superplc-mcp/superplc-core-workflow.mdc",
+        "superplc-mcp/superplc-hmi-transfer-v18.mdc",
+        "superplc-mcp/superplc-mcp-session.mdc",
+        "superplc-mcp/superplc-offline-engineering-gate.mdc",
+        "superplc-mcp/superplc-online-tools.mdc",
+        "superplc-mcp/superplc-opcua-runtime.mdc",
+        "superplc-mcp/superplc-s7-runtime.mdc"
+      ]
+    }
+  },
+  "project_only": [
+    "projects/ops/*/.cursor/rules/plc-project-context.mdc",
+    "projects/factory/*/.cursor/rules/plc-project-context.mdc",
+    "projects/*/*/.cursor/rules/00-kit-sync.mdc"
+  ],
+  "sync": {
+    "project": "tools/sync_kits_to_project.py",
+    "verify": "tools/verify_kits_sync.py",
+    "clients": "tools/sync_agents.py"
+  }
+}

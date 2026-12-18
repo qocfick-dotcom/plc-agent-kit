@@ -1,0 +1,9 @@
+# Generic decision rules only. Add verified model-specific records in a private project.
+version: "1.0"
+schema: construct_hw_playbook
+source_projects: []
+entries: []
+guidance:
+  - Use the approved model and catalog identifiers from the project.
+  - Wait for pending operations to finish. Do not repeat an uncertain write.
+  - Verify offline state and obtain approval before engineering changes.

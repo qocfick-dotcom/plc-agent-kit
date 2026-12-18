@@ -1,0 +1,10 @@
+# No preset station ranges or result codes. Define them in each project's approved design.
+version: "1.0"
+auto_cycle:
+  segments: []
+init_cycle:
+  segments: []
+line_roles:
+  values: []
+mes_request_codes: {}
+prod_states: {}

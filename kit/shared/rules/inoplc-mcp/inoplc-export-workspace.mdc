@@ -1,0 +1,66 @@
+---
+description: inoplc_export_workspace 导出闸门（clean、supplements、超时、export_xml 禁用）
+alwaysApply: true
+---
+
+# export_workspace 闸门
+
+Skill 流程见 `D:/PLC_WorkSpace/kit/shared/skills/inoplc-mcp/SKILL.md`。
+
+## 默认参数
+
+```json
+{
+  "clean": true,
+  "include_supplements": true,
+  "scope": "application",
+  "max_depth": 12
+}
+```
+
+`output_dir` 省略 → `<dirname(.project)>/.inoplc_workspace/`（`config.yaml` → `workspace.dir_name`）。
+
+## clean（硬）
+
+| 情况 | 参数 |
+|------|------|
+| Cursor/资源管理器占用 `.inoplc_workspace` | **`clean: false`** 或先关标签 |
+| 全新导出、无文件锁 | `clean: true` |
+
+`clean: true` 删除 `PLC/`、`manifest.json` 后重写；errno 13 = 文件被占用。
+
+## 超时（硬）
+
+- 大工程 150–900s
+- MCP / IPC `timeout_seconds` **≥ 600**
+- `HybridExecutor.EXPORT_TIMEOUT_SECONDS = 900`
+
+## 执行模式（auto）
+
+- watcher 就绪时默认 **in-process export**（`config.yaml` → `export_in_process: true`）
+- 仅当显式 `force_headless_offload: true` 时才 GUI 关工程 → headless export → 重开
+- headless 在 1.9 可能报 NullReference / 无参构造函数 — **勿默认 offload**
+- `force_in_process: false` 可恢复旧 offload 行为
+
+## supplements（硬）
+
+默认 `include_supplements: true`：
+
+- `Application/Task Configuration/` — task_config.json + 各任务 POU `.st`
+- `Application/PersistentVars/` — declaration.st（GVL PERSISTENT 扫描）
+- `PLC/Device/` — hardware_tree.json、io_mapping.csv
+
+| 禁止 | 原因 |
+|------|------|
+| PersistentVars / Task / Device 上 `export_xml` | InoProShop 1.9 UI 挂死 |
+
+改 `export_supplements.py` 后 **必须 relaunch persistent**。
+
+## 验收
+
+1. `manifest.json`：`project_path`、`supplements.*.exported`
+2. 抽样：`PersistentVars/declaration.st` 含 `%MB`/`%MX`；`MainTask/PLC_PRG/implementation.st` 非空；`Device/hardware_tree.json` 节点 > 0
+
+## 汇报
+
+`clean` true/false；耗时；MCP / IPC / headless；supplements 是否全部 exported。

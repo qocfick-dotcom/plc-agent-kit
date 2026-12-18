@@ -1,0 +1,73 @@
+---
+description: IO 表地址规则与生成/入 PLC 前强制校验
+globs: 01_inputs/**/*.xlsx,05_build/tools/gen*.py,05_build/tools/construct*.py,05_build/tools/validate_io_table.py,.workspace/PLC/PLC 变量/**,.workspace/PLC/程序块/**/I_Phy*,.workspace/PLC/程序块/**/Q_Phy*
+alwaysApply: false
+---
+
+# IO 表地址规则（03_IO表 — 强制）
+
+## 1. TIA 地址格式（Bool）
+
+- 合法：`%I<byte>.<0-7>`、`%Q<byte>.<0-7>`
+- **位满 8 个必须进下一字节**：`%Q200.7` 下一点为 `%Q201.0`，**禁止** `%Q200.8`
+- 字地址：`%IW<byte>`、`%QW<byte>`（AI/AO/Int，无小数位）
+
+## 2. 唯一性
+
+- `03_IO表` 内 **Address** 全局唯一
+- **TagName_EN** 全局唯一
+- 生成 PLC 变量表时：**VI_* 阀岛 DO 仅进 Valve 表**，不得同时出现在 Output 表（同址同名将导致 VCI import 失败）
+
+## 2.1 变量命名（开发级强制）
+
+- 已用输入点必须使用英文意图名：`iOPxx_Function`；已用输出点必须使用 `oOPxx_Function`。
+- `Function`：**OP 工位 + 图纸点位意图**的英文缩写，清晰简洁；例如 `iOPxx_AutoStart`、`iOPxx_GripperCyl1Home`、`oOPxx_TowerG`。
+- 标签 / `I_Phy`/`Q_Phy` / 映射变量须与图纸点名可互推；禁止与图纸脱节的随意英文。
+- 如果输入工作簿保留预留点，预留点可使用 `SPARE_<address>`；预留点默认不进入活动 PLC 标签表。
+- 已用点禁止使用地址名或 `SPARE_` 作为正式变量名。
+- 保留中文注释；变量名不得含中文、首部下划线或其他非法字符。
+- Input/Output 表内变量名必须唯一，并且名称方向前缀须与 `SignalType` 一致。
+- `validate_io_table.py` 在 Intake、Construct、Program、Verify 前阻断不符合命名规则的工作簿。
+- 完整命名约定：`kit/project-factory/rules/plc-naming-conventions.mdc` §2。
+
+## 3. 与硬件组态
+
+- 每行 `DeviceRef` ∈ `02_硬件组态.DeviceName`
+- Bool/字地址须落在该设备对应 `IoType`+`StartAddress`+`Length` 模块段内
+
+## 4. 何时必须跑校验（blocking）
+
+| 时机 | 命令 | 失败则 |
+|------|------|--------|
+| 写出/更新主工作簿 | `py 05_build/tools/gen_*_intake_workbook.py`（内置） | 禁止 `wb.save` |
+| 独立审计 | `py 05_build/tools/validate_io_table.py` | 退出码 ≠ 0 |
+| Construct 写标签/IO 映射前 | `construct_step2_*.py` 内 `load_intake_data()` | 抛错中止 |
+| Verify V2/V3 | `06_verify/checklist.yaml` | blocking |
+
+```bash
+py 05_build/tools/validate_io_table.py
+py 05_build/tools/validate_io_table.py --xlsx 01_inputs/<项目>_项目输入.xlsx
+```
+
+## 5. 分配实现约定
+
+- 脚本生成 IO 行时须用 **顺序分配器**（`BitAllocator`：`divmod(n, 8)` 进位），禁止 `f"%Q{base}.{i}"` 线性递增位号
+- 多工位共用同一 Q 字节时须 **顺序占满位**，禁止 `STATIONS.index(st) % 8` 类公式导致碰撞
+
+## 6. 与 Agent 行为
+
+- 修改 `03_IO表` 或从表生成 `PLC 变量` / `I_Phy` / `Q_Phy` 前：**先** `validate_io_table.py`
+- 不得跳过校验直接 `vci_push` 标签表
+
+## 7. 数据类型（PLC 标签 ↔ I_Phy_DB / Q_Phy_DB ↔ I_Phy.scl）
+
+| 03_IO表 | 地址 | PLC 标签表 | Phy_DB 成员 | I_Phy/Q_Phy 赋值 |
+|---------|------|------------|-------------|------------------|
+| DI / Bool | `%Ix.y` | Bool | **Bool** | Bool := Bool |
+| DO / Bool | `%Qx.y` | Bool | **Bool** | Bool := Bool |
+| AI / Int | `%IWx` | **Int** | **Int** | Int := Int |
+| AO / Int | `%QWx` | Int | Int | Int := Int |
+
+- **禁止** AI/AO（`%IW`/`%QW`）在 `I_Phy_DB`/`Q_Phy_DB` 中建为 `Bool`（编译：Int 无法隐式转 Bool）
+- `construct_step2` 用 `phy_db_datatype()` 建成员；`validate_io_table.py --phy-db` 审计存量 DB
+- 新增 AO 时同步检查 `Q_Phy_DB`；模板遗留 `Word` 与 `Int` 冲突时以 **03_IO表 DataType** 为准统一为 Int

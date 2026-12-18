@@ -1,0 +1,57 @@
+---
+description: Where project inputs live and how hardware library is pinned per project (not in generic rules)
+globs: 01_inputs/**,02_design/**,06_verify/**,project/project.yaml,05_build/tools/gen_intake*.py,05_build/tools/validate_intake*.py,05_build/tools/upgrade_intake*.py,05_build/tools/finalize_intake*.py,05_build/tools/sync_intake*.py
+alwaysApply: false
+---
+
+# 输入资料约定（通用）
+
+## 主工作簿（推荐单文件）
+
+路径：`01_inputs/<项目名>_项目输入.xlsx`（文件名由 `00_元数据.Project` 决定）。
+
+| Sheet | 用途 |
+|-------|------|
+| `00_元数据` | 项目名、PLC 型号、模板 .ap20、**MESOnline / AutoSeqConvention / DesignApproved** |
+| `01_硬件库` | **本项目可用** 型号与博图 GSD TypeIdentifier；`InstalledInTIA=是` |
+| `02_硬件组态` | 设备、模块、Slot、I/Q 起始与长度 |
+| `03_IO表` | **IO 地址真理源**（含 `PhysInstalled`） |
+| `03d_模拟量标定` | AI 量程/工程单位/报警（可选） |
+| `04_机电交互` | 阀组、气缸索引、伺服轴、Reader；**ConfigStatus / RowKind / IoLinked** |
+| `05_工位逻辑` | 自动 Cycle 步序；**StepPhase / ImplStatus / DataFlowIndex** |
+| `06_网络` | PN 名、IP、IO 系统顺序 |
+| `07_初始化逻辑` | Init 回原步序；**StepPhase / ImplStatus** |
+| `08_线体运行逻辑` | 线体角色、DataFlow 门控、**ProdStatesGate** |
+| `09_互锁表` | 气缸/伺服互锁与 LV3 槽位（必填 v0.4） |
+| `10_配方映射` | Recipe 路径与程序引用（必填 v0.4） |
+| `11_MES握手码表` | 2000/2100 等 MES 码表（可选） |
+| `12_待组态清单` | `04` 中 ConfigStatus=Planned 的跟踪清单 |
+
+列定义：`02_design/specs/intake_workbook_schema.yaml`（**v0.4**）。升级脚本：`05_build/tools/upgrade_intake_workbook_v04.py`。
+
+## 硬件库策略
+
+- **当前测试阶段**：工程师在 `01_硬件库` **固定** 本批可用型号（如某伺服、阀岛、IO、扫码枪）；Agent **不得** 擅自换型补缺。
+- 博图硬件库无对应 GSD → 记入 `open_questions.md`，**禁止** 用近似设备替代。
+- 工作流成熟后再扩展 `01_硬件库` 行；扩展方式写在工作簿或 `02_design/process/`，不写死在 rule。
+
+## 参考文档
+
+`01_inputs/参考/`：协议、图纸等只读引用。与 `03_IO表` 冲突时 → `open_questions.md`，不得静默改表。
+
+## 图纸质量关卡（非工具能力）
+
+- 工程师在 `06_verify/checklist.yaml` 勾选 `drawing_baseline_frozen`：本批 PDF/版本号已冻结。
+- 图纸 vs IO / 阀岛 / 耦合器冲突 → `open_questions.md` 记 ID；**禁止** Construct 用未对齐的旧表硬建。
+- Agent **不**开发「评图纸好坏」脚本；审核「先 IO 再程序」时停在 IO 闸门。
+- IO 表期望：满字节 0–7 占满，空位写「备用」（约定，非强制自动评分）。
+
+## 交叉校验（Intake / Verify）
+
+- `03_IO表.Address` ⊆ `02_硬件组态` 地址段
+- `03_IO表.DeviceRef` ∈ 组态设备名
+- `02` 的 TypeIdentifier ⊆ `01_硬件库` 且已安装
+- `04` ConfigStatus=Configured → `IoLinked=Y` 且在 `03` 有 Used 点
+- `04` ConfigStatus=Planned → 须在 `12_待组态清单` 有行
+- `05` StepPhase=process_work 且 ImplStatus=Implemented → Actions 非空
+- 程序与标签地址 ⊆ `03_IO表`（Verify V2）

@@ -1,0 +1,171 @@
+---
+description: VCI 工作区引导 — 克隆后新建唯一工作区 + 博图 UI 全量映射 + pull；禁止改路径/拷贝模板 PLC/无映射 pull
+globs: .workspace/**,project/vci.yaml,06_verify/**,05_build/tools/construct_step1*.py,05_build/tools/vci_auto*.py,05_build/tools/vci_pull*.py,05_build/tools/vci_connect*.py
+alwaysApply: false
+---
+
+# VCI 工作区引导（克隆新项目 — 通用）
+
+与 `plc-generic-workflow.mdc` 阶段 6、`plc-project-factory` skill 一致。
+
+**冲突优先级**：本 rule「禁止拷贝模板导出 / 禁止改继承工作区路径 / 禁止无映射 pull」**高于**任何「改 RootPath 即可同步」「ensure 后自动全量 pull」「两个工作区并存也可验收」的隐含假设。
+
+## 1. 标准结论（Agent 必记）
+
+| 问题 | 答案 |
+|------|------|
+| 克隆后最稳流程？ | **新建本项目工作区 → 博图 UI 映射整个 PLC 软件 → `vci_pull`** |
+| 模板已有工作区是否阻塞新建？ | **不阻塞**；但继承工作区 **必须清理**，工程内最终只保留 **一个** 本项目工作区 |
+| 能否改继承工作区路径/名称代替新建？ | **禁止**（克隆场景）；仅「已健康、无 Missing」的**同一项目**迁路径时可用 `update_workspace` |
+| `ensure` 能否替代 UI 映射？ | **不能**；Openness 无法映射整个 PlcSoftware，`ensure` 只建 RootPath |
+| 无映射能否 `vci_pull`？ | **禁止**；`mapping_count == 0` 时 pull 必失败，不得当作验收步骤 |
+
+## 2. 模板 vs 新项目
+
+| 对象 | 博图内 VCI | 磁盘 |
+|------|------------|------|
+| **标准模板** `.ap20` | 可能有 **0 或 1+** 个工作区（如 `Workspace_1`），RootPath 常为模板机目录 | 模板侧历史 `.vci` + `PLC/` **不属于新项目** |
+| **克隆后的新项目** | **继承**工作区名/路径/映射；CompareState 绑定旧 RootPath | `<workspace_dir>`（默认 `.workspace/`）为本项目**唯一**离线根 |
+
+**结论**：克隆 ≠ 离线目录可移植。映射与 CompareState 在 **`.ap20` 内**；拷贝磁盘 `.vci` / 模板 `PLC/` **不能**替代 pull。
+
+## 3. 标准流程（Construct · 步骤 6 — 硬顺序）
+
+从 `project/vci.yaml` 读取 `workspace_name`、`workspace_dir`、`local_path`。
+
+**MCP `local_path`（所有 `superplc_vci_*`）** = 绝对路径：
+
+```text
+<local_path>    # 例：.../projects/ops/<Code>/.workspace 或 .../projects/factory/<Code>/.workspace
+```
+
+`local_path` 已经是工作区绝对根，禁止再次拼接 `workspace_dir`，也不是 Cursor 项目根。所有 VCI MCP 调用 **必须**显式传 `workspace_name`（`vci.yaml` 中的名称，如 `<ProjectCode>_VCI`），**禁止**依赖默认 `WorkSpace_AIPLC` 或「工程里只有一个工作区」的假设。
+
+### 3.1 克隆并打开
+
+1. `superplc_clone_project`（源 = `template_ap20`）
+2. `superplc_open_project` 或 `superplc_connect`（已开则 attach）
+
+### 3.2 检查并清理继承工作区（**blocking**）
+
+1. `superplc_vci_status` — 记录 `workspace_summaries`（名称、RootPath、`mapping_count`）
+2. 若存在 **任一** 名称 ≠ `vci.yaml` 的 `workspace_name` 的工作区（典型 `Workspace_1`）：
+   - **必须在博图「版本控制接口」中删除**（删映射与 CompareState，**不删**磁盘上无关目录）
+   - **禁止** `superplc_vci_update_workspace` 改其 RootPath/Name 当作 bootstrap
+   - **禁止** Openness/脚本从旧工作区 **克隆 mapping** 到新工作区作为标准流程（仅紧急变通，不得写入 checklist 验收）
+3. 若模板 **无** 工作区 → 跳过删除
+4. 再次 `vci_status`：**仅允许** 0 个或 1 个「非本项目名」遗留；bootstrap 完成前目标状态为 **只有** `vci.yaml` 的 `workspace_name`（或尚未创建、即将创建）
+
+### 3.3 空的项目侧目录
+
+- `<项目根>/.workspace/` **不得**含从模板拷贝的 `PLC/`
+- 允许仅有 MCP/`ensure` 写入的 `.vci`、`.vci` 导出格式配置、`manifest.json`、`reports/`
+- 若已有错误 `PLC/` → pull **之前**删除 `<workspace_dir>/PLC/`（保留 `.vci` 配置可选）
+
+### 3.4 新建唯一工作区（MCP）
+
+```text
+superplc_ensure_vci_workspace
+  workspace_name: <vci.yaml workspace_name>
+  local_path:     <绝对路径>/.workspace
+  create_if_missing: true
+```
+
+- **必须**使用 `vci.yaml` 中的名称；**禁止**复用 `Workspace_1` 或仅改路径
+- `ensure` **不会**创建整库映射；`mapping_count` 仍为 0 属正常，**不是** pull 前置完成
+
+### 3.5 博图 UI 全量映射（**blocking，不可由 MCP 替代**）
+
+在 VCI 中对该工作区 **映射整个 PLC 软件**，至少包括：
+
+- 程序块（全部文件夹层级）
+- PLC 数据类型
+- PLC 变量（标签表）
+
+映射完成后 `vci_status` → 本项目工作区 `mapping_count` **> 0**（通常与工程对象数同级，如 300+）。
+
+**禁止**用 `target_object_name=PLC` / 空 target 指望 MCP 自动整库映射（Openness 报 `Linked object is not supported` 或 skip mapping）。
+
+### 3.6 首次全量 pull（**仅 mapping_count > 0 后**）
+
+1. `superplc_vci_pull`（`workspace_name`、`local_path` 与上一致；首次可 `force=true`）
+2. 本地路径须与博图 VCI 相对路径 **严格一致**，例如：
+   - `PLC/程序块/...`
+   - `PLC/PLC 数据类型/...`
+   - `PLC/PLC 变量/...`
+   - **禁止**出现 `PLC/Objects/*.xml` 等 MCP 单块试探映射路径（非 VCI UI 整库布局）
+
+### 3.7 验收（**全部满足** 才可 `construct_vci_bootstrap.done: true`）
+
+| # | 项 | 标准 |
+|---|-----|------|
+| 1 | 工作区唯一 | 博图内 **仅** 本项目 `workspace_name`，RootPath = `.workspace` 绝对路径 |
+| 2 | 映射 | `mapping_count > 0`；非全员 `WorkspaceFileMissing` |
+| 3 | 本地树 | `.workspace/PLC/程序块/`、`PLC 数据类型/`、`PLC 变量/` 存在且文件数与映射级相当 |
+| 4 | 路径一致 | 文件夹名/层级与博图 VCI 映射路径一致（中文目录名保留） |
+| 5 | 来源 | 文件由 **pull** 生成，非拷贝模板 `PLC/` |
+| 6 | 编码 | pull 后 `.scl` 多为 UTF-8 BOM → **可编辑**；`vci_push` 前再 GB18030（见 `tia-vci-push-gate.mdc`） |
+
+### 3.8 改 Name/RootPath 的例外（非克隆 bootstrap）
+
+**仅当**工作区已在本项目使用、映射状态健康（Equal/Unequal，无 bulk Missing）时，才可用 `superplc_vci_update_workspace` 改 RootPath/Name。**不得**用于克隆后 inherited `Workspace_1` 的 bootstrap。
+
+## 4. 三层模型
+
+```text
+.ap20 内 Mapping + CompareState   ← pull/push 状态机；拷贝磁盘不能修复 Missing
+RootPath → <项目>/.workspace      ← 工作区根（不是 .workspace/PLC）
+磁盘 PLC/*.scl|.xml               ← 须由 vci_pull 生成，路径与博图 VCI 一致
+```
+
+## 5. 禁止（硬 — Agent 不可绕过）
+
+| 禁止 | 原因 |
+|------|------|
+| 拷贝模板 `PLC/` + `.vci` 到 `.workspace` 后改 RootPath | CompareState 仍为 Missing |
+| 克隆 bootstrap 时对继承工作区 **仅** `update_workspace` 改路径/改名 | 300+ 映射仍绑定旧 CompareState |
+| 继承工作区与新建工作区 **长期并存** 即视为 bootstrap 完成 | 易选错工作区、验收歧义 |
+| `mapping_count == 0` 时调用 `vci_pull` 并声称已同步 | pull 必失败或仅空布局 |
+| 用 MCP 单块 `target_object_name` 映射代替 UI 整库映射（首次 bootstrap） | 路径/layout 不符合博图 VCI 规范 |
+| 用脚本/Openness **批量克隆** 旧工作区 mapping 作为标准 bootstrap | 非 UI 真理源；仅紧急变通 |
+| MCP `local_path` 传项目根而非 `.workspace` | 工具契约错误 |
+| 未 pull 或 pull 未完成时在 `.workspace/PLC` 上 `vci_push` | 覆盖/冲突 |
+| 用脚本批量写 `PLC/` 代替首次 pull | 与博图为源冲突 |
+
+## 6. MCP 能力与边界（避免错误预期）
+
+| 能力 | MCP | 说明 |
+|------|-----|------|
+| 创建/绑定工作区 RootPath | ✅ `ensure_vci_workspace` | 不创建整库映射 |
+| 删除工作区 | ❌ 未暴露 | **博图 UI** 删除继承工作区 |
+| UI 级「映射整个 PLC 软件」 | ❌ | **博图 VCI UI** |
+| 单块 map + pull | ✅ | **不得**替代 3.5 首次全量映射 |
+| 无 target 的全工作区 pull | ❌ | 须先 UI 映射；或后端增强遍历全部 mapping |
+| 全量 pull 后路径 | — | 必须与博图 VCI 相对路径一致 |
+
+## 7. 相关 MCP
+
+| 工具 | 用途 |
+|------|------|
+| `superplc_vci_status` | 工作区列表、RootPath、mapping_count |
+| `superplc_ensure_vci_workspace` | 新建/校验工作区 RootPath |
+| `superplc_vci_update_workspace` | **仅**健康工作区改 Name/RootPath（非克隆 bootstrap） |
+| `superplc_vci_pull` | 博图 → `.workspace`（**mapping_count > 0 后**） |
+| `superplc_vci_push` | `.workspace` → 博图（须 `verify_vci_ready.py`） |
+| `superplc_vci_connect_blocks` | Openness 导入后 **增量** Connect（不替代首次 UI 全量映射） |
+
+## 8. 验收钩子
+
+Construct 阶段 VCI 完成：`06_verify/checklist.yaml` → `construct_vci_bootstrap.done: true`（须满足 §3.7 全部项）。
+
+## 9. 新建块与「未连接的文件」（Program 常见）
+
+VCI 只同步 **已映射** 对象。磁盘新建 `.scl` 或 Openness 已导入但无映射的块 → 工作区显示 **未连接**。
+
+| 情况 | 处置 |
+|------|------|
+| 博图无块 | 目标文件夹 **新建同名 FC/DB**，或 UI：**左**选文件夹 + **右**选文件 → **连接**（否则「未选择任何项目路径」） |
+| 博图有块、未连接 | **左**选博图块 + **右**选工作区文件 → **连接** |
+| push 前验收 | 「未连接文件」中无本次变更程序块 |
+
+详见 `tia-vci-twin-path-gate.mdc`。

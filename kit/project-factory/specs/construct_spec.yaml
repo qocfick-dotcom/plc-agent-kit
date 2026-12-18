@@ -1,0 +1,52 @@
+# Generic construction template. Replace placeholders locally.
+# 产线级 HW/IO 由项目输入驱动；本 spec 只提供声明式结构，不提供设备默认型号。
+
+version: "1.0"
+schema_ref: "kit/project-factory/specs/construct_spec.yaml"
+
+# 项目元数据（与 00_元数据 / project.yaml 对齐）
+project:
+  name: "{{PROJECT_CODE}}_V20"
+  directory_path: "03_tia"
+  template_ap20_ref: "{{TEMPLATE_APXX_REF}}"
+
+plc:
+  name: "{{PLC_NAME}}"
+  family: "{{PLC_FAMILY_FROM_INPUTS}}"
+  software_path: "PLC"
+
+hmi:
+  kind: "Classic"          # Classic | Unified
+  name: "HMI"
+  connection_name: "{{CONNECTION_NAME}}"
+
+vci:
+  workspace_name: "{{PROJECT_CODE}}_VCI"
+  mapping_name: "PLC"
+  workspace_dir: ".workspace"
+
+# PLC 构件（PlcBuildAndImport / superplc_plc_build_and_import 子集）
+plc_build:
+  execution_policy_ref: "kit/project-factory/specs/automation_execution_policy.yaml"
+  udt: []
+  global_db: []
+  tag_tables: []
+  external_scl: []
+  lad_fc: []
+
+# 硬件意图（详细迁址见 02_硬件组态 + hw_catalog）
+hardware:
+  source: "01_inputs/<project>_项目输入.xlsx/01_硬件库+02_硬件组态+06_网络"
+  catalog_family_refs: []
+  probe_catalog: false       # true 时 Construct 前用 Openness HardwareCatalog 验证 TID
+  # 跨项目避坑（Agent Construct 前必读）
+  playbook_ref: "kit/project-factory/specs/construct_hw_playbook.yaml"
+  # 本轮创建结果（项目级；相对项目根）
+  create_log_relpath: "05_build/reports/construct_hw_create_log.yaml"
+
+gates:
+  require_design_approved: true
+  require_intake_v04: true
+  require_hw_playbook_check: true   # 创建设备前读 playbook；BUSY/hang 禁止静默重试
+  require_drawing_baseline_frozen: true  # 图纸版本冻结属 Intake 关卡，非工具评图能力
+  run_cross_reference_check: true

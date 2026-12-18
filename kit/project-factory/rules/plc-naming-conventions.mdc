@@ -1,0 +1,11 @@
+---
+description: 自动化项目创建命名与注释硬规则（PN 设备 / IO / DB 组变量）
+globs: 01_inputs/**,02_design/**,05_build/tools/construct*.py,05_build/tools/gen*.py,.workspace/PLC/**
+alwaysApply: false
+---
+
+# 命名约定
+
+- 项目已批准的命名规范优先。设备名建议使用 `<Type>_<Station>_<Function>`，硬件名称与接入点、网络及图纸核对。改名需同步检查所有引用。
+- 输入点和输出点按方向、站号和含义区分，例如 `iOPxx_PartPresent` 和 `oOPxx_StatusLamp`。备用点保持唯一名称与实际地址，禁止猜测通道用途。
+- 结构成员、组变量和连续轴的注释需说明工位、机构及方向。名称与物理映射、DB 和 HMI 保持一致。编码遵循 `tia-scl-editing.mdc`。

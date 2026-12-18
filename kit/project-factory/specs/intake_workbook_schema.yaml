@@ -1,0 +1,256 @@
+# 项目输入主工作簿 — schema v0.4
+# IO/地址标准：02_design/process/intake_io_address_design_standard.md
+# 步号约定：02_design/specs/auto_seq_step_convention.yaml
+
+workbook_pattern: "*_项目输入.xlsx"
+version: "0.4"
+
+design_standard_ref: "02_design/process/intake_io_address_design_standard.md"
+auto_seq_convention_ref: "02_design/specs/auto_seq_step_convention.yaml"
+
+required_sheets:
+  - "00_元数据"
+  - "01_硬件库"
+  - "03_IO表"
+  - "03b_IO模块容量"
+  - "03c_IO地址段"
+  - "04_机电交互"
+  - "05_工位逻辑"
+  - "07_初始化逻辑"
+  - "08_线体运行逻辑"
+  - "09_互锁表"
+  - "10_配方映射"
+
+required_one_of:
+  - "02_硬件组态"
+  - reference_electrical_drawing
+
+recommended_sheets:
+  - "06_网络"
+  - "12_待组态清单"
+
+optional_sheets:
+  - "03d_模拟量标定"
+  - "11_MES握手码表"
+
+sheets:
+  "00_元数据":
+    columns:
+      - Project
+      - PLC_Model
+      - Pilot_Project
+      - Template_Ap20
+      - Version
+      - ApprovalStatus
+      - IO_SpareRatio_Min
+      - IO_DesignStandardRef
+      - MESOnline
+      - AutoSeqConvention
+      - CylinderCount
+      - ProgramPhase
+      - DesignApproved
+      - ApprovedBy
+      - ApprovedDate
+  "01_硬件库":
+    columns: [Family, Model, GSD_CatalogName, TypeIdentifier, InstalledInTIA, Notes]
+  "02_硬件组态":
+    columns:
+      - DeviceName
+      - PN_Name
+      - DeviceType
+      - ModuleName
+      - Slot
+      - IoType
+      - StartAddress
+      - Length
+      - TypeIdentifier
+      - DapName
+      - ProximityCluster
+  "03_IO表":
+    columns:
+      - Address
+      - TagName_EN
+      - Comment_ZH
+      - DataType
+      - SignalType
+      - TagTable
+      - AssignStatus
+      - DeviceRef
+      - ModuleRef
+      - ProximityCluster
+      - Station
+      - Mechanism
+      - Role
+      - LinkedHW_Range
+      - PhysInstalled
+      - SourceRef
+  "03b_IO模块容量":
+    columns:
+      - DeviceRef
+      - ModuleRef
+      - IoType
+      - PointCapacity
+      - SpareRatio_Min
+      - MaxUsablePoints
+      - PlannedUsedPoints
+      - PlannedSparePoints
+      - AddressRange
+      - Notes
+  "03c_IO地址段":
+    columns:
+      - SegmentId
+      - ProximityCluster
+      - DeviceRef
+      - Area
+      - ByteStart
+      - ByteEnd
+      - PointCapacity
+      - MaxUsablePoints
+      - PlannedUsedPoints
+      - Purpose
+  "03d_模拟量标定":
+    columns:
+      - TagName_EN
+      - Address
+      - Station
+      - Mechanism
+      - Unit
+      - ScaleMin
+      - ScaleMax
+      - EngineeringMin
+      - EngineeringMax
+      - AlarmLo
+      - AlarmHi
+      - Notes
+  "04_机电交互":
+    columns:
+      - Station
+      - Mechanism
+      - DeviceRef
+      - GroupOrAxis
+      - CylinderIndex
+      - ServoIndex
+      - ValveDriver
+      - ProximityCluster
+      - Notes
+      - ConfigStatus
+      - RowKind
+      - IoLinked
+      - UsedInAuto
+      - UsedInInit
+      - InterlockIdx
+  "05_工位逻辑":
+    columns:
+      - Station
+      - StepNo
+      - StepName
+      - Condition
+      - Actions
+      - CompleteCondition
+      - NextStep
+      - Notes
+      - StepPhase
+      - DataFlowIndex
+      - MESCode
+      - ImplStatus
+      - ProgramRef
+      - VerifyStatus
+  "06_网络":
+    columns: [DeviceName, PN_Name, IP, Subnet, IoSystem, OrderInRing, Role, IPPlanSegment]
+  "07_初始化逻辑":
+    columns:
+      - Station
+      - StepNo
+      - StepName
+      - Condition
+      - Actions
+      - CompleteCondition
+      - NextStep
+      - Notes
+      - StepPhase
+      - ImplStatus
+      - ProgramRef
+      - VerifyStatus
+  "08_线体运行逻辑":
+    columns:
+      - Station
+      - LineRole
+      - ParallelWithOthers
+      - TriggersDownstream
+      - DownstreamCondition
+      - UpstreamGate
+      - Notes
+      - DataFlowIndex
+      - ProdStatesGate
+      - MESRequired
+  "09_互锁表":
+    columns:
+      - RowType
+      - Idx
+      - Station
+      - Name
+      - WP
+      - LV3_Slot
+      - Condition_A
+      - Condition_B
+      - Note
+      - ProgramStatus
+  "10_配方映射":
+    columns:
+      - Station
+      - RecipePath
+      - Label
+      - UDT_Type
+      - Unit
+      - Note
+      - ProgramExample
+      - ImplStatus
+  "11_MES握手码表":
+    columns:
+      - RequestCode
+      - Phase
+      - Description
+      - SeqStepRange
+      - MES_DB_Field
+      - Notes
+  "12_待组态清单":
+    columns:
+      - ID
+      - Station
+      - Mechanism
+      - ConfigStatus
+      - BlockedBy
+      - IntakeSheet
+      - ProgramCurrent
+      - TargetAction
+      - OpenQuestionRef
+
+cross_checks:
+  - id: io_within_hw
+    desc: 03_IO表.Address 落在 02_硬件组态 模块地址范围内
+  - id: device_ref_exists
+    desc: 03_IO表.DeviceRef 在 02_硬件组态.DeviceName 中存在
+  - id: module_full_with_spare
+    desc: 03b 每模块 PlannedUsed+PlannedSpare=Capacity；PlannedSpare≥30%；PlannedUsed≤MaxUsable
+  - id: proximity_cluster
+    desc: 03 工位与 ProximityCluster/DeviceRef 匹配就近分区表
+  - id: cylinder_valve_island
+    desc: 04 ValveDriver=ValveIsland 时 DO 须在 VI_* 且 TagTable=Valve
+  - id: mech_io_linked
+    desc: 04 ConfigStatus=Configured 时 IoLinked=Y 且在 03 有 AssignStatus=Used
+  - id: seq_impl_status
+    desc: 05 StepPhase=process_work 且 ImplStatus=Implemented 时 Actions 非空
+  - id: planned_in_pending_list
+    desc: 04 ConfigStatus=Planned 须在 12_待组态清单 有对应行
+
+io_address_rules:
+  spare_ratio_min_default: 0.30
+  spare_in_03_required: true
+  cylinder_default: ValveIsland
+  validate_script: "05_build/tools/validate_io_table.py"
+  intake_v04_validate: "05_build/tools/validate_intake_workbook_v04.py"
+  design_standard: "02_design/process/intake_io_address_design_standard.md"
+
+reference_folder: 01_inputs/参考
+process_design_folder: 02_design/process
+upgrade_script: "05_build/tools/upgrade_intake_workbook_v04.py"

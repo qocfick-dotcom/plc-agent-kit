@@ -1,0 +1,4 @@
+interface:
+  display_name: "TIA PLC Offline Editor"
+  short_description: "Offline editing for TIA Portal PLC exports"
+  default_prompt: "Use $tia-plc-offline-editor to analyze or edit TIA Portal PLC exports safely."

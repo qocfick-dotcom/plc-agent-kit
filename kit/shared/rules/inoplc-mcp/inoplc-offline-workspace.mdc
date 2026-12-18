@@ -1,0 +1,50 @@
+---
+description: .inoplc_workspace 离线目录编辑闸门（无双向 sync，须 MCP 写回）
+globs: "**/.inoplc_workspace/**"
+alwaysApply: false
+---
+
+# 离线工作区编辑闸门
+
+`.inoplc_workspace/` 是 **pull 快照**，不是 VCI。对标西门子 `.workspace/PLC/`，但 **无 Equal/Unequal、无 push mapping**。
+
+## 目录含义
+
+| 路径 | 内容 |
+|------|------|
+| `manifest.json` | 导出时间、工程路径、stats、supplements 摘要 |
+| `PLC/Application/POUs/` | 程序 ST |
+| `PLC/Application/GVLs/` | 全局变量 |
+| `PLC/Application/Task Configuration/` | MainTask 等 + 绑定 POU |
+| `PLC/Application/PersistentVars/` | 持久化变量（GVL 扫描合成） |
+| `PLC/Device/` | 硬件树 JSON、IO CSV |
+
+## 硬规则
+
+1. **改磁盘 `.st` 不会进 IDE** — 须 `inoplc_write_pou` / `inoplc_write_gvl` / `inoplc_import_pou_xml`
+2. 写回后 → `inoplc_compile` → `inoplc_save_project`
+3. 导出编码 UTF-8；无 GB18030 push 闸门（与 TIA VCI 不同）
+4. IDE 改逻辑后 → 重新 `inoplc_export_workspace` 对齐离线树
+5. Cursor 打开本目录文件时，export **`clean: true` 会失败** → `clean: false`
+
+## PersistentVars 限制
+
+- `declaration.st` 来自 GVL `VAR_GLOBAL PERSISTENT` 扫描
+- IDE「实例路径」中不在 GVL 块的变量（如 `GVL_Param.ParamAct`）**可能缺失**
+- 以 IDE PersistentVars 为准做交叉核对
+
+## 分析提示
+
+- 步序：搜 `StepNo`、`CASE`、工位 POU / ACTION 子目录
+- 任务入口：`Task Configuration/MainTask/PLC_PRG/implementation.st`
+- 对照 `manifest.json` 确认导出时间与 `project_path`
+
+## 写回映射
+
+| 离线文件 | MCP |
+|----------|-----|
+| `POUs/.../implementation.st` | `inoplc_write_pou` + `object_path` |
+| `GVLs/.../declaration.st` | `inoplc_write_gvl` |
+| PLCopen XML | `inoplc_import_pou_xml` |
+
+`object_path` 形如 `Device/Plc Logic/Application/POUs/.../POU_Name`（用 `inoplc_project_tree` 确认）。
